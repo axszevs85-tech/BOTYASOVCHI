@@ -1,13 +1,17 @@
-import json, time, hmac, hashlib, asyncio, logging, os
+import json, time, hmac, hashlib, asyncio, logging, os, re, requests
+from types import SimpleNamespace
 from urllib.parse import parse_qsl
 from aiohttp import web
 from telegram import MenuButtonWebApp, WebAppInfo
 from core import *
-from deploy import remove_bot
-import pay, railway
+from deploy import remove_bot, create_bot, update_code
+from aigen import generate_checked, fix_code, review
+from codecheck import check
+import pay, railway, gh, admin, flow
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEBAPP_URL = os.getenv("WEBAPP_URL", "")   # masalan https://botfabrika.up.railway.app
+TOK = re.compile(r"^\d{6,12}:[\w-]{30,}$")
 
 
 def verify_init(init_data):
@@ -15,9 +19,9 @@ def verify_init(init_data):
     try:
         d = dict(parse_qsl(init_data, keep_blank_values=True))
         got = d.pop("hash")
-        check = "\n".join(f"{k}={v}" for k, v in sorted(d.items()))
+        check_s = "\n".join(f"{k}={v}" for k, v in sorted(d.items()))
         secret = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
-        if not hmac.compare_digest(hmac.new(secret, check.encode(), hashlib.sha256).hexdigest(), got):
+        if not hmac.compare_digest(hmac.new(secret, check_s.encode(), hashlib.sha256).hexdigest(), got):
             return None
         if time.time() - int(d.get("auth_date", 0)) > 86400:
             return None
@@ -26,26 +30,64 @@ def verify_init(init_data):
         return None
 
 
-def err(msg, status=400):
-    return web.json_response({"error": msg}, status=status)
+def err(msg, status=400, **extra):
+    return web.json_response({"error": msg, **extra}, status=status)
 
 
 def auth(request):
     return verify_init(request.headers.get("X-Init-Data", ""))
 
 
+def who(u):
+    name = f"{u.get('first_name', '')} {u.get('last_name', '')}".strip() or str(u["id"])
+    return SimpleNamespace(id=u["id"], username=u.get("username"), full_name=name)
+
+
 def access(uid):
     return "admin" if is_admin(uid) else "sub" if has_sub(uid) else "allowed" if is_allowed(uid) else "none"
 
 
+def gate(request, need_use=True):
+    u = auth(request)
+    if not u:
+        return None, err("Ruxsat yo'q", 401)
+    if need_use and not can_use(u["id"]):
+        return None, err("Avval obuna oling.", 402)
+    return u, None
+
+
+def owned(u, bid):
+    row = db.execute("SELECT * FROM bots WHERE id=?", (bid,)).fetchone()
+    return row if row and (row["uid"] == u["id"] or is_admin(u["id"])) else None
+
+
+async def vet(code):
+    """Qoidalar + AI xavfsizlik tekshiruvi. (ok, sabab, paketlar, AI tuzata oladimi)"""
+    ok, why, reqs = check(code)
+    if not ok:
+        return False, why, [], True
+    try:
+        ok, why = await asyncio.to_thread(review, code)
+    except Exception:
+        logging.exception("review")
+        return False, "Tekshiruv ishlamadi, birozdan keyin urinib ko'ring.", [], False
+    return ok, (why or "Kod xavfsizlik tekshiruvidan o'tmadi."), reqs, True
+
+
 async def index(request):
-    return web.FileResponse(os.path.join(HERE, "index.html"))
+    r = web.FileResponse(os.path.join(HERE, "index.html"))
+    r.headers["Cache-Control"] = "no-cache"
+    return r
+
+
+async def api_help(request):
+    return web.json_response({"text": flow.HELP, "template": flow.TEMPLATE})
 
 
 async def api_me(request):
-    u = auth(request)
-    if not u:
-        return err("Ruxsat yo'q", 401)
+    u, e = gate(request, False)
+    if e:
+        return e
     uid = u["id"]
     rows = bots_of(uid)
 
@@ -63,12 +105,12 @@ async def api_me(request):
 
 
 async def api_bot(request):
-    u = auth(request)
-    if not u:
-        return err("Ruxsat yo'q", 401)
+    u, e = gate(request, False)
+    if e:
+        return e
     b = await request.json()
-    row = db.execute("SELECT * FROM bots WHERE id=?", (b.get("id"),)).fetchone()
-    if not row or (row["uid"] != u["id"] and not is_admin(u["id"])):
+    row = owned(u, b.get("id"))
+    if not row:
         return err("Bot topilmadi", 404)
     act = b.get("act")
     try:
@@ -84,19 +126,145 @@ async def api_bot(request):
             await asyncio.to_thread(remove_bot, row)
         else:
             return err("Noma'lum amal")
-    except Exception as e:
-        return err(str(e)[:200], 502)
+    except Exception as ex:
+        return err(str(ex)[:200], 502)
     return web.json_response({"ok": True})
 
 
 async def api_invoice(request):
-    u = auth(request)
-    if not u:
-        return err("Ruxsat yo'q", 401)
+    u, e = gate(request, False)
+    if e:
+        return e
     try:
         return web.json_response({"url": await asyncio.to_thread(pay.invoice_link, u["id"])})
-    except Exception as e:
-        return err(str(e)[:200], 502)
+    except Exception as ex:
+        return err(str(ex)[:200], 502)
+
+
+async def api_token(request):
+    u, e = gate(request)
+    if e:
+        return e
+    tok = ((await request.json()).get("token") or "").strip()
+    if not TOK.match(tok) or tok == BOT_TOKEN:
+        return err("Token noto'g'ri. @BotFather bergan to'liq tokenni yuboring.")
+    r = await asyncio.to_thread(lambda: requests.get(f"https://api.telegram.org/bot{tok}/getMe", timeout=10).json())
+    if not r.get("ok"):
+        return err("Bu token ishlamadi. Qayta tekshiring.")
+    return web.json_response({"username": r["result"]["username"]})
+
+
+async def ai_gate(request, u):
+    if not ai_allowed(u["id"]):
+        await admin.limit_hit(request.app["bot"], who(u), "ai")
+        return err("Bugungi AI limiti tugadi. Kodni o'zingiz yozing yoki ertaga urining.", 429)
+
+
+async def api_gen(request):
+    u, e = gate(request)
+    if e:
+        return e
+    desc = ((await request.json()).get("desc") or "").strip()[:2000]
+    if len(desc) < 5:
+        return err("Bot nima qilishini batafsilroq yozing.")
+    if (lim := await ai_gate(request, u)):
+        return lim
+    try:
+        return web.json_response({"code": await asyncio.to_thread(generate_checked, desc)})
+    except Exception as ex:
+        logging.exception("gen")
+        return err(f"AI xatosi: {str(ex)[:200]}", 502)
+
+
+async def api_fix(request):
+    u, e = gate(request)
+    if e:
+        return e
+    b = await request.json()
+    if (lim := await ai_gate(request, u)):
+        return lim
+    try:
+        return web.json_response({"code": await asyncio.to_thread(fix_code, b.get("code") or "", b.get("note") or "")})
+    except Exception as ex:
+        logging.exception("fix")
+        return err(f"AI xatosi: {str(ex)[:200]}", 502)
+
+
+async def api_create(request):
+    u, e = gate(request)
+    if e:
+        return e
+    b, bot = await request.json(), request.app["bot"]
+    tok, code = (b.get("token") or "").strip(), b.get("code") or ""
+    why = create_block(u["id"])
+    if why:
+        await admin.limit_hit(bot, who(u), why)
+        return err("Hozir yangi botlar uchun joy qolmagan. Birozdan keyin urinib ko'ring." if why == "total"
+                   else f"Limit: {MAX_BOTS} ta bot. Eskisini o'chiring.", 403)
+    if not TOK.match(tok) or tok == BOT_TOKEN:
+        return err("Token noto'g'ri.")
+    r = await asyncio.to_thread(lambda: requests.get(f"https://api.telegram.org/bot{tok}/getMe", timeout=10).json())
+    if not r.get("ok"):
+        return err("Bu token ishlamadi.")
+    ok, why, reqs, fx = await vet(code)
+    if not ok:
+        return err(why, 422, fixable=fx)
+    username = r["result"]["username"]
+    try:
+        bid = await asyncio.to_thread(create_bot, u["id"], username, tok, code, reqs)
+    except Exception as ex:
+        logging.exception("create")
+        await admin.notify(bot, f"❗ Bot yaratib bo'lmadi (user {u['id']}): {str(ex)[:300]}\n"
+                                "Railway balansi yoki limitini tekshiring.", "deployfail", 3600)
+        return err(f"Yaratib bo'lmadi: {str(ex)[:250]}", 502)
+    await admin.capacity_check(bot)
+    return web.json_response({"id": bid, "username": username})
+
+
+async def api_code(request):
+    u, e = gate(request, False)
+    if e:
+        return e
+    row = owned(u, (await request.json()).get("id"))
+    if not row:
+        return err("Bot topilmadi", 404)
+    try:
+        return web.json_response({"code": await asyncio.to_thread(gh.get_file, row["repo"], "main.py")})
+    except Exception as ex:
+        return err(f"Kodni o'qib bo'lmadi: {str(ex)[:200]}", 502)
+
+
+async def api_update(request):
+    u, e = gate(request)
+    if e:
+        return e
+    b = await request.json()
+    row = owned(u, b.get("id"))
+    if not row:
+        return err("Bot topilmadi", 404)
+    code = b.get("code") or ""
+    ok, why, reqs, fx = await vet(code)
+    if not ok:
+        return err(why, 422, fixable=fx)
+    try:
+        await asyncio.to_thread(update_code, row, code, reqs)
+    except Exception as ex:
+        return err(f"Xatolik: {str(ex)[:250]}", 502)
+    return web.json_response({"ok": True})
+
+
+async def api_admin_allow(request):
+    u = auth(request)
+    if not u or not is_admin(u["id"]):
+        return err("Ruxsat yo'q", 403)
+    b = await request.json()
+    uid = int(b.get("uid"))
+    if b.get("on"):
+        db.execute("INSERT OR IGNORE INTO allowed VALUES(?)", (uid,))
+    else:
+        db.execute("DELETE FROM allowed WHERE uid=?", (uid,))
+    db.commit()
+    return web.json_response({"ok": True})
 
 
 async def api_admin(request):
@@ -109,8 +277,11 @@ async def api_admin(request):
         "(SELECT until FROM subs s WHERE s.uid=u.uid) su FROM users u ORDER BY u.last DESC LIMIT 300").fetchall()
     users = [{"uid": r["uid"], "name": r["name"] or "-", "username": r["username"] or "", "bots": r["nb"],
               "tag": "Obuna" if r["su"] and r["su"] > now else "Ruxsat" if is_allowed(r["uid"]) else "Oddiy"} for r in rows]
+    bots = [{"id": r["id"], "username": r["username"], "uid": r["uid"], "owner": r["name"] or "-"} for r in db.execute(
+        "SELECT b.id, b.username, b.uid, u.name FROM bots b LEFT JOIN users u ON u.uid=b.uid "
+        "WHERE b.service_id IS NOT NULL ORDER BY b.id DESC LIMIT 100").fetchall()]
     subs = db.execute("SELECT COUNT(*) FROM subs WHERE until>?", (now,)).fetchone()[0]
-    return web.json_response({"users": users, "stats": {
+    return web.json_response({"users": users, "bots": bots, "stats": {
         "users": db.execute("SELECT COUNT(*) FROM users").fetchone()[0], "subs": subs, "income": subs * SUB_STARS,
         "ai": ai_used_today(), "bots": total_bots(), "max_total": MAX_TOTAL}})
 
@@ -118,8 +289,12 @@ async def api_admin(request):
 async def start_web(app):
     """bot.py: Application.builder()...post_init(webapp.start_web)"""
     w = web.Application()
-    w.add_routes([web.get("/", index), web.get("/api/me", api_me), web.post("/api/bot", api_bot),
-                  web.get("/api/invoice", api_invoice), web.get("/api/admin", api_admin)])
+    w["bot"] = app.bot
+    w.add_routes([web.get("/", index), web.get("/api/help", api_help), web.get("/api/me", api_me),
+                  web.post("/api/bot", api_bot), web.get("/api/invoice", api_invoice),
+                  web.post("/api/token", api_token), web.post("/api/gen", api_gen), web.post("/api/fix", api_fix),
+                  web.post("/api/create", api_create), web.post("/api/code", api_code), web.post("/api/update", api_update),
+                  web.post("/api/admin_allow", api_admin_allow), web.get("/api/admin", api_admin)])
     runner = web.AppRunner(w)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "8080"))).start()
@@ -128,3 +303,4 @@ async def start_web(app):
             await app.bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="BotFabrika", web_app=WebAppInfo(url=WEBAPP_URL)))
         except Exception:
             logging.exception("Menyu tugmasi o'rnatilmadi")
+        
