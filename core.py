@@ -17,7 +17,7 @@ MAX_BOTS = int(os.getenv("MAX_BOTS", "2"))          # bitta foydalanuvchi uchun 
 AI_DAILY = int(os.getenv("AI_DAILY", "5"))          # kuniga AI orqali kod yozish limiti
 MAX_CODE = 60000
 MAX_TOTAL = int(os.getenv("MAX_TOTAL_BOTS", "50"))    # Railway sig'imi: barcha foydalanuvchi botlari soni
-SUB_STARS = int(os.getenv("SUB_STARS", "300"))      # obuna narxi (Telegram Stars, 30 kun)
+SUB_STARS = int(os.getenv("SUB_STARS", "500"))      # obuna narxi (Telegram Stars, 30 kun)
 SUPPORT = os.getenv("SUPPORT_CONTACT", "admin")     # to'lov bo'yicha murojaat (/paysupport)
 
 db = sqlite3.connect(os.getenv("DB_PATH", "builder.db"), check_same_thread=False)
@@ -111,3 +111,4 @@ def ai_allowed(uid):
         return False
     _ai[uid] = (day, n + 1)
     return True
+    
