@@ -34,6 +34,10 @@ def check(code):
         ast.parse(code)
     except SyntaxError as e:
         return False, f"Sintaksis xatosi: {e.lineno}-qator, {e.msg}", []
+    if re.search(r"\bUpdater\s*\(|\bFilters\.|use_context", code):
+        return False, "Kod eski (v13) uslubida. v21 ishlating: Application.builder(), filters (kichik harf), async def.", []
+    if "run_polling" not in code:
+        return False, "Kod oxirida app.run_polling() bo'lishi kerak.", []
     for pat, name in BANNED:
         if re.search(pat, code, re.I):
             return False, f"Taqiqlangan narsa: {name}", []
@@ -50,3 +54,4 @@ def check(code):
 
 def make_requirements(reqs):
     return "\n".join(["python-telegram-bot[job-queue]>=21,<23", *sorted(set(reqs))]) + "\n"
+    
