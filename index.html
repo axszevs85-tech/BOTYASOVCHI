@@ -4,70 +4,87 @@
 <title>BotFabrika</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0F1720}
-.s{min-height:100vh;padding:20px 16px;color:#E8EEF4;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;gap:12px;max-width:520px;margin:auto}
-.c{background:#182330;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#0B1B2E linear-gradient(180deg,#0B1B2E,#12304D 55%,#1D4A70) fixed;color:#EAF6FF;font-family:Inter,system-ui,sans-serif}
+#sn{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+#sn i{position:absolute;top:-20px;font-style:normal;color:#fff;opacity:.75;animation:f linear infinite}
+@keyframes f{to{transform:translate(28px,108vh) rotate(180deg)}}
+@media(prefers-reduced-motion:reduce){#sn{display:none}}
+.s{position:relative;max-width:520px;margin:auto;padding:16px 14px 40px;display:flex;flex-direction:column;gap:12px}
+.c{background:rgba(255,255,255,.07);border:1px solid rgba(186,230,253,.2);box-shadow:inset 0 1px rgba(255,255,255,.25);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px;backdrop-filter:blur(8px)}
 .r{display:flex;align-items:center;justify-content:space-between;gap:8px}.w{flex-wrap:wrap}
-.m{color:#8FA1B3;font-size:13px}.h{margin:0;font-size:24px;font-weight:700}
-.b{border:0;border-radius:12px;min-height:44px;padding:0 14px;font:600 14px Inter,system-ui,sans-serif;background:#243447;color:#E8EEF4;cursor:pointer;flex:1}
-.p{background:#2DD4BF;color:#06231F}.x{color:#F87171}
-.t{font-size:12px;font-weight:600;padding:4px 10px;border-radius:99px;background:#243447;white-space:nowrap}
+.m{color:#9CB8D1;font-size:13px}
+.h{margin:0;font-size:24px;font-weight:700;background:linear-gradient(90deg,#fff,#7DD3FC);-webkit-background-clip:text;background-clip:text;color:transparent}
+.b{flex:1 1 auto;border:1px solid rgba(186,230,253,.25);border-radius:12px;min-height:44px;padding:0 12px;font:600 13px Inter,system-ui,sans-serif;background:rgba(255,255,255,.08);color:#EAF6FF;cursor:pointer}
+.p{background:linear-gradient(135deg,#BAE6FD,#38BDF8);border:0;color:#062033}
+.x{color:#FCA5A5}
+.t{font-size:12px;font-weight:600;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.12);white-space:nowrap}
 .d{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
 .g{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-input{width:100%;border:1px solid #2F4157;border-radius:12px;background:#0F1720;color:#E8EEF4;font:400 14px Inter,system-ui,sans-serif;padding:12px}
-pre{margin:0;white-space:pre-wrap;word-break:break-word;font-size:12px;color:#B6C4D2}
-</style></head><body><div id="app" class="s"><div class="m">Yuklanmoqda…</div></div>
+.e{border:1px solid #FCA5A5;color:#FECACA;border-radius:12px;padding:10px;font-size:13px}
+.n{position:sticky;top:6px;z-index:5;background:#0B1B2E;border-color:#7DD3FC}
+input,textarea{width:100%;border:1px solid rgba(186,230,253,.3);border-radius:12px;background:rgba(6,32,51,.6);color:#EAF6FF;font:400 14px Inter,system-ui,sans-serif;padding:12px}
+.k,pre{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.k{min-height:280px}
+pre{margin:0;white-space:pre-wrap;word-break:break-word;color:#C7DDF0}
+.row{padding:7px 0;border-bottom:1px solid rgba(186,230,253,.15)}
+</style></head><body><div id="sn"></div><div id="app" class="s"><div class="m">Yuklanmoqda…</div></div>
 <script>
 const tg=Telegram.WebApp;tg.ready();tg.expand();
-const app=document.getElementById("app");
+const $=i=>document.getElementById(i),app=$("app");
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const day=t=>new Date(t*1000).toISOString().slice(0,10);
+const day=t=>new Date(t*1e3).toISOString().slice(0,10);
 const ask=m=>new Promise(r=>tg.showConfirm(m,r));
-const ST={SUCCESS:["#2DD4BF","Ishlayapti"],BUILDING:["#FBBF24","Qurilmoqda"],DEPLOYING:["#FBBF24","Ishga tushmoqda"],INITIALIZING:["#FBBF24","Tayyorlanmoqda"],FAILED:["#F87171","Qurishda xato"],CRASHED:["#F87171","To'xtab qoldi"],REMOVED:["#8FA1B3","To'xtatilgan"],REMOVING:["#8FA1B3","To'xtatilgan"]};
-const TAG={Obuna:"#134E48;color:#2DD4BF",Ruxsat:"#1E3A5F;color:#93C5FD",Oddiy:"#243447;color:#B6C4D2"};
-let me,adm,view="bots",logs="",q="";
-async function api(p,body){
-  const r=await fetch(p,{method:body?"POST":"GET",headers:{"X-Init-Data":tg.initData,"Content-Type":"application/json"},body:body?JSON.stringify(body):undefined});
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||("Xato "+r.status));return j;}
-const tabs=()=>me.is_admin?`<div class="r"><button class="b ${view=="bots"?"p":""}" data-v="bots">Botlarim</button><button class="b ${view=="admin"?"p":""}" data-v="admin">Admin</button></div>`:"";
-function botsView(){
-  const lim=me.is_admin?"":` / ${me.max}`;
+const ST={SUCCESS:["#86EFAC","Ishlayapti"],BUILDING:["#FDE68A","Qurilmoqda"],DEPLOYING:["#FDE68A","Ishga tushmoqda"],INITIALIZING:["#FDE68A","Tayyorlanmoqda"],FAILED:["#FCA5A5","Qurishda xato"],CRASHED:["#FCA5A5","To'xtab qoldi"],REMOVED:["#9CB8D1","To'xtatilgan"],REMOVING:["#9CB8D1","To'xtatilgan"]};
+const TAG={Obuna:"background:#164E63;color:#A5F3FC",Ruxsat:"background:#1E3A5F;color:#BFDBFE",Oddiy:""};
+let me,adm,hp,v="bots",at="users",logs="",q="",busy="",nw={},ed={};
+async function api(p,b){const r=await fetch(p,{method:b?"POST":"GET",headers:{"X-Init-Data":tg.initData,"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||"Xato "+r.status);e.j=j;throw e}return j}
+function sync(){const g=(i,f)=>{const e=$(i);if(e)f(e.value)};g("cd",x=>ed.code=x);g("nt",x=>ed.note=x);g("ds",x=>nw.desc=x);g("tk",x=>nw.tk=x);g("q",x=>q=x)}
+async function run(msg,fn){sync();busy=msg;draw();try{await fn()}catch(e){tg.showAlert(e.message)}finally{busy="";draw()}}
+const load=async()=>{me=await api("/api/me")};
+const tabs=()=>{const t=[["bots","Botlarim"],["new1","Yangi"],["help","Yordam"]];if(me.is_admin)t.push(["admin","Admin"]);const cur=v=="new2"||(v=="ed"&&!ed.id)?"new1":v=="ed"||v=="logs"?"bots":v;return `<div class="r">${t.map(([k,n])=>`<button class="b ${cur==k?"p":""}" data-go="${k}">${n}</button>`).join("")}</div>`};
+const bbtn=(id,x)=>`<button class="b" data-a="logs" data-id="${id}">Loglar</button><button class="b" data-a="code" data-id="${id}">Kod</button><button class="b" data-a="restart" data-id="${id}">Qayta</button><button class="b" data-a="stop" data-id="${id}">To'xtat</button><button class="b x" data-a="delete" data-id="${id}">O'chir</button>`;
+function botsV(){
   const sub=me.access=="sub"?`<b>Obuna faol</b><span class="m">${day(me.until)} gacha</span>`:me.access=="none"?`<b>Obuna yo'q</b>`:`<b>Ruxsat berilgan</b>`;
-  const subBtn=me.access=="none"||me.access=="sub"?`<button class="b p" data-sub="1">${me.access=="sub"?"Uzaytirish":"Obuna olish"} · ${me.price} Stars</button>`:"";
-  const cards=me.bots.map(b=>{const s=ST[b.status]||["#8FA1B3",b.status?"Noma'lum":"Deploy yo'q"];
-    return `<div class="c"><div class="r"><b>@${esc(b.username)}</b><span class="t"><span class="d" style="background:${s[0]}"></span>${s[1]}</span></div>
-    <div class="r w"><button class="b" data-a="logs" data-id="${b.id}">Loglar</button><button class="b" data-a="restart" data-id="${b.id}">Qayta ishga</button><button class="b" data-a="stop" data-id="${b.id}">To'xtatish</button><button class="b x" data-a="delete" data-id="${b.id}">O'chirish</button></div></div>`}).join("")||`<div class="c m">Hali bot yo'q.</div>`;
-  return `${tabs()}<div><h1 class="h">Botlarim</h1><div class="m">${me.bots.length}${lim} bot</div></div>
-  <div class="c" style="border:1px solid #2DD4BF"><div class="r">${sub}</div>${subBtn}</div>${cards}
-  <button class="b p" style="flex:none;font-size:16px" data-new="1">+ Yangi bot yaratish</button>`;}
-function adminView(){
-  if(!adm)return tabs()+`<div class="m">Yuklanmoqda…</div>`;
-  const s=adm.stats,pct=s.max_total?Math.min(100,Math.round(s.bots*100/s.max_total)):0;
-  const st=(l,v)=>`<div class="c" style="gap:4px"><span class="m">${l}</span><b style="font-size:24px">${v}</b></div>`;
-  const list=adm.users.filter(u=>(u.name+u.username+u.uid).toLowerCase().includes(q.toLowerCase())).map(u=>
-    `<div class="r" style="padding:6px 0;border-bottom:1px solid #243447"><div><div style="font-size:14px;font-weight:600">${esc(u.name)}${u.username?" @"+esc(u.username):""}</div><div class="m">${u.uid} · ${u.bots} bot</div></div><span class="t" style="background:${TAG[u.tag]}">${u.tag}</span></div>`).join("")||`<div class="m">Topilmadi.</div>`;
-  return `${tabs()}<h1 class="h">Admin panel</h1><div class="g">${st("Foydalanuvchilar",s.users)}${st("Faol obuna",s.subs)}${st("AI bugun",s.ai)}${st("Daromad / oy",s.income+" Stars")}</div>
-  <div class="c"><div class="r"><b>Sig'im</b><span class="m">${s.bots} / ${s.max_total} bot</span></div><div style="height:10px;border-radius:99px;background:#243447"><div style="width:${pct}%;height:10px;border-radius:99px;background:${pct>=80?"#FBBF24":"#2DD4BF"}"></div></div></div>
-  <input id="q" placeholder="Foydalanuvchini qidirish" aria-label="Qidirish" value="${esc(q)}"><div class="c" style="padding:6px 14px">${list}</div>`;}
+  const sb=me.access=="none"||me.access=="sub"?`<button class="b p" data-do="sub">${me.access=="sub"?"Uzaytirish":"Obuna olish"} · ${me.price} Stars</button>`:"";
+  const cs=me.bots.map(b=>{const s=ST[b.status]||["#9CB8D1",b.status?"Noma'lum":"Deploy yo'q"];return `<div class="c"><div class="r"><b>@${esc(b.username)}</b><span class="t"><span class="d" style="background:${s[0]}"></span>${s[1]}</span></div><div class="r w">${bbtn(b.id)}</div></div>`}).join("")||`<div class="c m">Hali bot yo'q. «Yangi» tugmasini bosing.</div>`;
+  return `<div class="m">${me.bots.length}${me.is_admin?"":" / "+me.max} bot</div><div class="c" style="border-color:#7DD3FC"><div class="r">${sub}</div>${sb}</div>${cs}`}
+const new1=()=>`<div class="c"><b>1-qadam: bot tokeni</b><div class="m">@BotFather → /newbot orqali token oling.</div><input id="tk" placeholder="123456:AA..." autocomplete="off" value="${esc(nw.tk)}"><button class="b p" data-do="chk">Tekshirish</button></div>`;
+const new2=()=>`<div class="c"><b>@${esc(nw.username)} topildi ✓</b><div class="m">2-qadam: kodni qanday olamiz?</div><textarea id="ds" rows="5" placeholder="Bot nima qilishi kerak? Batafsil yozing.">${esc(nw.desc)}</textarea><button class="b p" data-do="ai">AI yozib bersin</button><button class="b" data-do="own">Kodni o'zim yuboraman</button></div>`;
+const edV=()=>`<div class="c"><b>${ed.id?"Botni tahrirlash":"@"+esc(nw.username)+" kodi"}</b>${ed.err?`<div class="e">${esc(ed.err)}</div>`:""}<textarea id="cd" class="k" spellcheck="false">${esc(ed.code)}</textarea><input id="nt" placeholder="AI uchun izoh (ixtiyoriy): nimani o'zgartirsin?" value="${esc(ed.note)}"><button class="b" data-do="fix">AI tuzatsin / o'zgartirsin</button><button class="b p" data-do="save">${ed.id?"Saqlash":"Yaratish va ishga tushirish"}</button></div>`;
+const helpV=()=>hp?`<div class="c"><pre>${esc(hp.text)}</pre></div><div class="c"><pre>${esc(hp.template)}</pre><button class="b" data-do="copy">Namuna kodni nusxalash</button></div>`:"";
+function ulist(){const s=q.toLowerCase();if(at=="bots")return adm.bots.filter(b=>(b.username+b.owner+b.uid).toLowerCase().includes(s)).map(b=>`<div class="row"><b>#${b.id} @${esc(b.username)}</b><div class="m">${esc(b.owner)} · ${b.uid}</div><div class="r w" style="margin-top:6px">${bbtn(b.id)}</div></div>`).join("")||`<div class="m">Topilmadi.</div>`;
+  return adm.users.filter(u=>(u.name+u.username+u.uid).toLowerCase().includes(s)).map(u=>`<div class="row r"><div><div style="font-size:14px;font-weight:600">${esc(u.name)}${u.username?" @"+esc(u.username):""}</div><div class="m">${u.uid} · ${u.bots} bot</div></div><div class="r"><span class="t" style="${TAG[u.tag]}">${u.tag}</span><button class="b" style="flex:none;min-height:40px" data-do="allow" data-id="${u.uid}" data-on="${u.tag=="Ruxsat"?0:1}">${u.tag=="Ruxsat"?"Olish":"Ruxsat"}</button></div></div>`).join("")||`<div class="m">Topilmadi.</div>`}
+function adminV(){if(!adm)return"";const s=adm.stats,pc=s.max_total?Math.min(100,Math.round(s.bots*100/s.max_total)):0;const st=(l,x)=>`<div class="c" style="gap:4px"><span class="m">${l}</span><b style="font-size:22px">${x}</b></div>`;
+  return `<div class="g">${st("Foydalanuvchilar",s.users)}${st("Faol obuna",s.subs)}${st("AI bugun",s.ai)}${st("Daromad / oy",s.income+" Stars")}</div><div class="c"><div class="r"><b>Sig'im</b><span class="m">${s.bots} / ${s.max_total} bot</span></div><div style="height:10px;border-radius:99px;background:rgba(255,255,255,.12)"><div style="width:${pc}%;height:10px;border-radius:99px;background:${pc>=80?"#FDE68A":"#7DD3FC"}"></div></div></div>
+  <div class="r"><button class="b ${at=="users"?"p":""}" data-at="users">Foydalanuvchilar</button><button class="b ${at=="bots"?"p":""}" data-at="bots">Barcha botlar</button></div><input id="q" placeholder="Qidirish" aria-label="Qidirish" value="${esc(q)}"><div class="c" style="padding:6px 14px" id="ul">${ulist()}</div>`}
 function draw(){
-  app.innerHTML=view=="logs"?`<button class="b" data-v="bots" style="flex:none">← Orqaga</button><div class="c"><pre>${esc(logs)}</pre></div>`:view=="admin"?adminView():botsView();
-  const i=document.getElementById("q");if(i){i.oninput=e=>{q=e.target.value;const p=e.target.selectionStart;draw();const n=document.getElementById("q");n.focus();n.setSelectionRange(p,p);};}}
-async function load(){me=await api("/api/me");}
+  const body=v=="logs"?`<div class="c"><pre>${esc(logs)}</pre></div>`:{bots:botsV,new1,new2,ed:edV,help:helpV,admin:adminV}[v]();
+  app.innerHTML=`<div class="r"><h1 class="h">❄ BotFabrika</h1><span class="m">${esc(me.name)}</span></div>${tabs()}${busy?`<div class="c n">⏳ ${esc(busy)}</div>`:""}${body}<div class="m" style="text-align:center">☃ Qishingiz sovuq, botlaringiz esa issiq ishlasin</div>`;
+  const i=$("q");if(i)i.oninput=e=>{q=e.target.value;$("ul").innerHTML=ulist()}}
 async function act(a,id){
   if(a=="delete"&&!await ask("Bot butunlay o'chiriladi. Ishonchingiz komilmi?"))return;
-  try{const r=await api("/api/bot",{id:+id,act:a});
-    if(a=="logs"){logs=r.text;view="logs";return draw();}
-    tg.HapticFeedback.notificationOccurred("success");await load();draw();}
-  catch(e){tg.showAlert(e.message);}}
-document.addEventListener("click",async e=>{
-  const t=e.target.closest("button");if(!t)return;
+  await run("Bajarilmoqda…",async()=>{if(a=="code"){const r=await api("/api/code",{id:+id});ed={id:+id,code:r.code};v="ed";return}
+    const r=await api("/api/bot",{id:+id,act:a});if(a=="logs"){logs=r.text;v="logs";return}
+    tg.HapticFeedback.notificationOccurred("success");await load();if(v=="admin")adm=await api("/api/admin")})}
+const H={
+ chk(){return run("Token tekshirilmoqda…",async()=>{const t=(nw.tk||"").trim(),r=await api("/api/token",{token:t});nw.token=t;nw.username=r.username;v="new2"})},
+ ai(){return run("AI kod yozmoqda va tekshirmoqda… (1 daqiqagacha)",async()=>{const r=await api("/api/gen",{desc:nw.desc||""});ed={code:r.code};v="ed"})},
+ own(){ed={code:""};v="ed";draw()},
+ fix(){return run("AI tuzatmoqda…",async()=>{const r=await api("/api/fix",{code:ed.code,note:ed.note||ed.err||""});ed.code=r.code;ed.err="";ed.note=""})},
+ save(){const upd=!!ed.id;return run(upd?"Saqlanmoqda…":"Bot yaratilmoqda (GitHub → Railway)…",async()=>{try{upd?await api("/api/update",{id:ed.id,code:ed.code}):await api("/api/create",{token:nw.token,code:ed.code});tg.HapticFeedback.notificationOccurred("success");tg.showAlert(upd?"Kod yangilandi. Railway qayta ishga tushiradi.":"Bot yaratildi. 1-3 daqiqada ishga tushadi.");ed={};nw={};v="bots";await load()}catch(e){if(e.j&&e.j.fixable)ed.err=e.message;else throw e}})},
+ allow(id,on){return run("Saqlanmoqda…",async()=>{await api("/api/admin_allow",{uid:+id,on:on=="1"});adm=await api("/api/admin")})},
+ async sub(){const r=await api("/api/invoice");tg.openInvoice(r.url,async s=>{if(s=="paid"){await load();draw()}})},
+ async copy(){try{await navigator.clipboard.writeText(hp.template);tg.showAlert("Nusxalandi.")}catch(e){tg.showAlert("Nusxalab bo'lmadi, matnni qo'lda belgilang.")}}};
+document.addEventListener("click",async e=>{const t=e.target.closest("button");if(!t||busy)return;sync();const d=t.dataset;
   try{
-    if(t.dataset.v){view=t.dataset.v;if(view=="admin")adm=await api("/api/admin");return draw();}
-    if(t.dataset.a)return act(t.dataset.a,t.dataset.id);
-    if(t.dataset.new)return tg.showAlert("Botda /start bosing va «Yangi bot» ni tanlang.",()=>tg.close());
-    if(t.dataset.sub){const r=await api("/api/invoice");tg.openInvoice(r.url,async s=>{if(s=="paid"){await load();draw();}});}
-  }catch(err){tg.showAlert(err.message);}});
+    if(d.go){v=d.go;if(v=="new1"){if(me.access=="none"){tg.showAlert("Avval obuna oling.");v="bots"}else nw={}}if(v=="admin"&&!adm)adm=await api("/api/admin");if(v=="help"&&!hp)hp=await api("/api/help");return draw()}
+    if(d.at){at=d.at;return draw()}
+    if(d.a)return act(d.a,d.id);
+    if(d.do)return H[d.do](d.id,d.on)
+  }catch(err){tg.showAlert(err.message)}});
+for(let i=0;i<26;i++){const s=document.createElement("i");s.textContent="❄";s.style.cssText=`left:${Math.random()*100}%;font-size:${8+Math.random()*14}px;animation-duration:${8+Math.random()*10}s;animation-delay:-${Math.random()*14}s`;$("sn").appendChild(s)}
 (async()=>{
-  if(!tg.initData){app.innerHTML=`<div class="c">Bu sahifani Telegram ichidan oching.</div>`;return;}
-  try{await load();draw();}catch(e){app.innerHTML=`<div class="c">${esc(e.message)}</div>`;}})();
+  if(!tg.initData){app.innerHTML=`<div class="c">Bu sahifani Telegram ichidan oching.</div>`;return}
+  try{await load();draw()}catch(e){app.innerHTML=`<div class="c">${esc(e.message)}</div>`}})();
 </script></body></html>
