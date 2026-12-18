@@ -3,7 +3,7 @@ from telegram import Update, InlineKeyboardButton as B, InlineKeyboardMarkup as 
 from telegram.ext import ContextTypes
 from core import *
 from codecheck import check, strip_fences
-from aigen import generate_code, review
+from aigen import generate_checked, fix_code, review
 from deploy import create_bot, update_code, wait_ready
 import pay, admin
 
@@ -95,6 +95,19 @@ async def flow_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if d == "mode:ai":
         f["step"] = "desc"
         return await q.message.reply_text("Botingiz nima qilishi kerak? Batafsil yozing.")
+    if d == "aifix" and f.get("step") == "fix":
+        if not ai_allowed(uid):
+            await admin.limit_hit(ctx.bot, q.from_user, "ai")
+            return await q.message.reply_text("Bugungi AI limiti tugadi. Kodni o'zingiz tuzatib yuboring.")
+        wait = await q.message.reply_text("⏳ AI tuzatmoqda...")
+        try:
+            code = await asyncio.to_thread(fix_code, f["code"], f["problem"])
+        except Exception as e:
+            logging.exception("fix")
+            return await wait.edit_text(f"AI xatosi: {str(e)[:200]}")
+        await wait.delete()
+        f["step"] = f.get("prev", "code")
+        return await prepare(q.message, ctx, f, code)
     if d == "deploy" and f.get("step") == "confirm":
         return await deploy(q, ctx, f)
 
@@ -148,9 +161,9 @@ async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if not ai_allowed(uid):
             await admin.limit_hit(ctx.bot, update.effective_user, "ai")
             return await msg.reply_text("Bugungi AI limiti tugadi. Kodni o'zingiz yuboring yoki ertaga urining.")
-        wait = await msg.reply_text("⏳ AI kod yozmoqda...")
+        wait = await msg.reply_text("⏳ AI kod yozmoqda va tekshirmoqda (1 daqiqagacha)...")
         try:
-            code = await asyncio.to_thread(generate_code, msg.text or "")
+            code = await asyncio.to_thread(generate_checked, msg.text or "")
         except Exception as e:
             logging.exception("generate")
             return await wait.edit_text(f"AI xatosi: {str(e)[:200]}")
@@ -170,7 +183,12 @@ async def prepare(msg, ctx, f, code):
             ok, why = False, "Tekshiruv ishlamadi, birozdan keyin urinib ko'ring."
         await wait.delete()
     if not ok:
-        return await msg.reply_text(f"❌ {why}\nKodni tuzatib qayta yuboring.")
+        f["prev"] = f.get("prev", "code") if f["step"] == "fix" else f["step"]
+        f.update(code=code, problem=why, step="fix")
+        await msg.reply_document(io.BytesIO(code.encode()), filename="main.py")
+        return await msg.reply_text(
+            f"❌ {why}", reply_markup=K([[B("🤖 AI tuzatsin", callback_data="aifix")],
+                                        [B("✏️ Kodni o'zim yuboraman", callback_data="mode:code")]]))
     f.update(code=code, reqs=reqs)
     if f["step"] == "upcode":
         row = db.execute("SELECT * FROM bots WHERE id=?", (f["bot_id"],)).fetchone()
@@ -210,3 +228,4 @@ async def deploy(q, ctx, f):
            "CRASHED": "🔴 Bot ishga tushib to'xtadi. «Botlarim» → Loglar bo'limini ko'ring."}.get(
         st, "🟡 Hali ishga tushmoqda. «Botlarim» orqali holatni ko'ring.")
     await msg.reply_text(f"@{f['username']}: {txt}")
+        
