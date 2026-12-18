@@ -32,3 +32,9 @@ def put_file(repo, path, text, msg):
 
 def delete_repo(repo):
     _ok(requests.delete(f"{API}/repos/{repo}", headers=_h(), timeout=30))
+
+
+def get_file(repo, path):
+    r = _ok(requests.get(f"{API}/repos/{repo}/contents/{path}", headers=_h(), timeout=30))
+    return base64.b64decode(r.json()["content"]).decode("utf-8", "replace")
+    
