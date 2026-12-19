@@ -3,6 +3,7 @@ from telegram import Update, InlineKeyboardButton as B, InlineKeyboardMarkup as 
 from telegram.ext import ContextTypes
 from core import *
 from deploy import remove_bot
+from aiedit import ai_revert
 import railway
 
 STATE = {"SUCCESS": "🟢 Ishlayapti", "BUILDING": "🟡 Qurilmoqda", "DEPLOYING": "🟡 Ishga tushmoqda",
@@ -14,7 +15,8 @@ def row_kb(bid):
     return K([[B("📊 Holat", callback_data=f"b:st:{bid}"), B("📜 Loglar", callback_data=f"b:lg:{bid}"),
                B("🔄 Qayta", callback_data=f"b:rs:{bid}")],
               [B("✏️ Kod", callback_data=f"b:up:{bid}"), B("⏹ To'xtat", callback_data=f"b:sp:{bid}"),
-               B("🗑 O'chir", callback_data=f"b:dl:{bid}")]])
+               B("🗑 O'chir", callback_data=f"b:dl:{bid}")],
+              [B("🤖 AI o'zgartirsin", callback_data=f"b:ai:{bid}"), B("↩️ Qaytarish", callback_data=f"b:rv:{bid}")]])
 
 
 async def show_list(msg, uid):
@@ -64,6 +66,13 @@ async def run(q, ctx, act, row):
     if act == "up":
         ctx.user_data["f"] = {"step": "upcode", "bot_id": row["id"]}
         return await msg.reply_text("Yangi main.py faylini yoki kodni yuboring.")
+    if act == "ai":
+        ctx.user_data["f"] = {"step": "aiedit", "bot_id": row["id"]}
+        return await msg.reply_text("Botingizda nimani o'zgartirish kerak? Oddiy so'z bilan yozing. "
+                                    "AI kodni o'zi o'zgartiradi va botni yangilaydi, kod ko'rsatilmaydi.")
+    if act == "rv":
+        ok, why = await ai_revert(row)
+        return await msg.reply_text("↩️ Oxirgi o'zgarish qaytarildi. Railway qayta ishga tushiradi." if ok else why)
     if act == "dl":
         return await msg.reply_text(f"@{row['username']} butunlay o'chiriladi (kod va xizmat). Ishonchingiz komilmi?",
                                     reply_markup=K([[B("Ha, o'chir", callback_data=f"b:dk:{row['id']}"),
@@ -71,3 +80,4 @@ async def run(q, ctx, act, row):
     if act == "dk":
         await asyncio.to_thread(remove_bot, row)
         return await msg.reply_text("🗑 O'chirildi.")
+             
