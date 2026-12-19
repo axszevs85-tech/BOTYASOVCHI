@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS allowed(uid INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS subs(uid INTEGER PRIMARY KEY, until REAL, charge TEXT, stopped INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS users(uid INTEGER PRIMARY KEY, username TEXT, name TEXT, first REAL, last REAL);
 CREATE TABLE IF NOT EXISTS alerts(key TEXT PRIMARY KEY, ts REAL);
+CREATE TABLE IF NOT EXISTS backups(bid INTEGER, ts REAL, code TEXT);
 INSERT OR IGNORE INTO users(uid, username, name, first, last)
   SELECT uid, '', '', 0, 0 FROM bots UNION SELECT uid, '', '', 0, 0 FROM subs UNION SELECT uid, '', '', 0, 0 FROM allowed;
 """)
