@@ -1,6 +1,8 @@
 import os, time, sqlite3, logging
 
 logging.basicConfig(level=logging.INFO)
+for _n in ("httpx", "httpx2", "httpcore", "apscheduler", "aiohttp.access"):
+    logging.getLogger(_n).setLevel(logging.WARNING)   # httpx loglarda bot tokenini ko'rsatib yuboradi
 
 
 def _ids(name):
