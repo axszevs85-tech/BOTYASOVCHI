@@ -1,4 +1,4 @@
-import json, time, hmac, hashlib, asyncio, logging, os, re, requests
+import json, time, hmac, hashlib, asyncio, logging, os, re, secrets, requests
 from types import SimpleNamespace
 from urllib.parse import parse_qsl
 from aiohttp import web
@@ -8,6 +8,7 @@ from deploy import remove_bot, create_bot, update_code
 from aigen import generate_checked, fix_code, review
 from codecheck import check
 import pay, railway, gh, admin, flow
+from aiedit import ai_edit, ai_revert
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEBAPP_URL = os.getenv("WEBAPP_URL", "")   # masalan https://botfabrika.up.railway.app
@@ -72,6 +73,47 @@ async def vet(code):
         logging.exception("review")
         return False, "Tekshiruv ishlamadi, birozdan keyin urinib ko'ring.", [], False
     return ok, (why or "Kod xavfsizlik tekshiruvidan o'tmadi."), reqs, True
+
+
+JOBS, TASKS = {}, set()
+
+
+def bg(handler):
+    """Uzoq ishni fonda bajaradi: so'rov darrov job id qaytaradi, natijani /api/job orqali olinadi.
+    (Telegram oynasida uzoq ushlab turilgan so'rovlar uzilib, 'Failed to fetch' chiqardi.)"""
+    async def wrapper(request):
+        u = auth(request)
+        if not u:
+            return err("Ruxsat yo'q", 401)
+        await request.read()          # tanani oldindan o'qib, keshlaymiz
+        now = time.time()
+        for k in [k for k, j in JOBS.items() if now - j["t"] > 1800]:
+            JOBS.pop(k, None)
+        jid = secrets.token_hex(8)
+        JOBS[jid] = {"uid": u["id"], "t": now, "done": False}
+
+        async def run():
+            try:
+                r = await handler(request)
+                JOBS[jid].update(done=True, status=r.status, body=json.loads(r.text or "{}"))
+            except Exception as ex:
+                logging.exception("job")
+                JOBS[jid].update(done=True, status=500, body={"error": str(ex)[:200]})
+        t = asyncio.create_task(run())
+        TASKS.add(t)
+        t.add_done_callback(TASKS.discard)
+        return web.json_response({"job": jid})
+    return wrapper
+
+
+async def api_job(request):
+    u = auth(request)
+    j = JOBS.get(request.query.get("id", ""))
+    if not u or not j or j["uid"] != u["id"]:
+        return err("Topilmadi", 404)
+    if not j["done"]:
+        return web.json_response({"pending": True}, status=202)
+    return web.json_response(j["body"], status=j["status"])
 
 
 async def index(request):
@@ -214,8 +256,8 @@ async def api_create(request):
         bid = await asyncio.to_thread(create_bot, u["id"], username, tok, code, reqs)
     except Exception as ex:
         logging.exception("create")
-        await admin.notify(bot, f"❗ Bot yaratib bo'lmadi (user {u['id']}): {str(ex)[:300]}\n"
-                                "Railway balansi yoki limitini tekshiring.", "deployfail", 3600)
+        hint = "\nRailway balansi yoki limitini tekshiring." if "Railway" in str(ex) else ""
+        await admin.notify(bot, f"❗ Bot yaratib bo'lmadi (user {u['id']}): {str(ex)[:300]}{hint}", "deployfail", 3600)
         return err(f"Yaratib bo'lmadi: {str(ex)[:250]}", 502)
     await admin.capacity_check(bot)
     return web.json_response({"id": bid, "username": username})
@@ -251,6 +293,41 @@ async def api_update(request):
     except Exception as ex:
         return err(f"Xatolik: {str(ex)[:250]}", 502)
     return web.json_response({"ok": True})
+
+
+async def api_ai_edit(request):
+    u, e = gate(request)
+    if e:
+        return e
+    b = await request.json()
+    row = owned(u, b.get("id"))
+    if not row:
+        return err("Bot topilmadi", 404)
+    note = (b.get("note") or "").strip()
+    if len(note) < 5:
+        return err("Nimani o'zgartirishni batafsilroq yozing.")
+    if (lim := await ai_gate(request, u)):
+        return lim
+    try:
+        ok, msg = await ai_edit(row, note)
+    except Exception as ex:
+        logging.exception("ai_edit")
+        return err(f"Xatolik: {str(ex)[:200]}. Bot o'zgarmadi.", 502)
+    return web.json_response({"ok": True}) if ok else err(msg, 422)
+
+
+async def api_revert(request):
+    u, e = gate(request, False)
+    if e:
+        return e
+    row = owned(u, (await request.json()).get("id"))
+    if not row:
+        return err("Bot topilmadi", 404)
+    try:
+        ok, msg = await ai_revert(row)
+    except Exception as ex:
+        return err(f"Xatolik: {str(ex)[:200]}", 502)
+    return web.json_response({"ok": True}) if ok else err(msg, 422)
 
 
 async def api_admin_allow(request):
@@ -292,8 +369,9 @@ async def start_web(app):
     w["bot"] = app.bot
     w.add_routes([web.get("/", index), web.get("/api/help", api_help), web.get("/api/me", api_me),
                   web.post("/api/bot", api_bot), web.get("/api/invoice", api_invoice),
-                  web.post("/api/token", api_token), web.post("/api/gen", api_gen), web.post("/api/fix", api_fix),
-                  web.post("/api/create", api_create), web.post("/api/code", api_code), web.post("/api/update", api_update),
+                  web.post("/api/token", api_token), web.post("/api/gen", bg(api_gen)), web.post("/api/fix", bg(api_fix)), web.get("/api/job", api_job),
+                  web.post("/api/create", bg(api_create)), web.post("/api/code", api_code), web.post("/api/update", bg(api_update)),
+                  web.post("/api/ai_edit", bg(api_ai_edit)), web.post("/api/revert", api_revert),
                   web.post("/api/admin_allow", api_admin_allow), web.get("/api/admin", api_admin)])
     runner = web.AppRunner(w)
     await runner.setup()
@@ -303,4 +381,4 @@ async def start_web(app):
             await app.bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="BotFabrika", web_app=WebAppInfo(url=WEBAPP_URL)))
         except Exception:
             logging.exception("Menyu tugmasi o'rnatilmadi")
-        
+            
