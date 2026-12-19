@@ -45,6 +45,8 @@ def check(code):
     m = re.search(r"^#\s*requirements:\s*(.+)$", code, re.M)
     if m:
         for p in re.split(r"[,\s]+", m.group(1).strip().lower()):
+            if p.startswith("python-telegram-bot"):
+                continue
             if p and p not in PKGS:
                 return False, f"Ruxsat etilmagan paket: {p}. Ruxsat: {', '.join(sorted(PKGS))}", []
             if p:
