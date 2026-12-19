@@ -5,6 +5,7 @@ from core import *
 from codecheck import check, strip_fences
 from aigen import generate_checked, fix_code, review
 from deploy import create_bot, update_code, wait_ready
+from aiedit import ai_edit
 import pay, admin
 
 TOK = re.compile(r"^\d{6,12}:[\w-]{30,}$")
@@ -157,6 +158,20 @@ async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if not code:
             return await msg.reply_text("Faqat .py fayl (60 KB gacha) yoki matn yuboring.")
         return await prepare(msg, ctx, f, code)
+    if step == "aiedit":
+        if not ai_allowed(uid):
+            await admin.limit_hit(ctx.bot, update.effective_user, "ai")
+            return await msg.reply_text("Bugungi AI limiti tugadi. Ertaga urinib ko'ring.")
+        row = db.execute("SELECT * FROM bots WHERE id=?", (f["bot_id"],)).fetchone()
+        ctx.user_data.pop("f", None)
+        wait = await msg.reply_text("⏳ AI botni o'zgartirmoqda (1 daqiqagacha)...")
+        try:
+            ok, why = await ai_edit(row, msg.text or "")
+        except Exception as e:
+            logging.exception("ai_edit")
+            return await wait.edit_text(f"❌ Xatolik: {str(e)[:200]}. Bot o'zgarmadi.")
+        return await wait.edit_text("✅ Bot yangilandi. Railway 1-2 daqiqada qayta ishga tushiradi. "
+                                    "Yoqmasa, «↩️ Qaytarish» ni bosing." if ok else f"❌ {why}")
     if step == "desc":
         if not ai_allowed(uid):
             await admin.limit_hit(ctx.bot, update.effective_user, "ai")
@@ -215,8 +230,8 @@ async def deploy(q, ctx, f):
         bid = await asyncio.to_thread(create_bot, uid, f["username"], f["token"], f["code"], f["reqs"])
     except Exception as e:
         logging.exception("deploy")
-        await admin.notify(ctx.bot, f"❗ Bot yaratib bo'lmadi (user {uid}): {str(e)[:300]}\n"
-                                    "Railway balansi yoki limitini tekshiring.", "deployfail", 3600)
+        hint = "\nRailway balansi yoki limitini tekshiring." if "Railway" in str(e) else ""
+        await admin.notify(ctx.bot, f"❗ Bot yaratib bo'lmadi (user {uid}): {str(e)[:300]}{hint}", "deployfail", 3600)
         return await msg.edit_text(f"❌ Yaratib bo'lmadi: {str(e)[:300]}")
     ctx.user_data.pop("f", None)
     await msg.edit_text(f"✅ @{f['username']} yaratildi. Ishga tushmoqda, 1-3 daqiqa kuting...")
@@ -228,4 +243,4 @@ async def deploy(q, ctx, f):
            "CRASHED": "🔴 Bot ishga tushib to'xtadi. «Botlarim» → Loglar bo'limini ko'ring."}.get(
         st, "🟡 Hali ishga tushmoqda. «Botlarim» orqali holatni ko'ring.")
     await msg.reply_text(f"@{f['username']}: {txt}")
-        
+    
