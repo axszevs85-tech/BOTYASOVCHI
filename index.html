@@ -38,12 +38,17 @@ const ask=m=>new Promise(r=>tg.showConfirm(m,r));
 const ST={SUCCESS:["#86EFAC","Ishlayapti"],BUILDING:["#FDE68A","Qurilmoqda"],DEPLOYING:["#FDE68A","Ishga tushmoqda"],INITIALIZING:["#FDE68A","Tayyorlanmoqda"],FAILED:["#FCA5A5","Qurishda xato"],CRASHED:["#FCA5A5","To'xtab qoldi"],REMOVED:["#9CB8D1","To'xtatilgan"],REMOVING:["#9CB8D1","To'xtatilgan"]};
 const TAG={Obuna:"background:#164E63;color:#A5F3FC",Ruxsat:"background:#1E3A5F;color:#BFDBFE",Oddiy:""};
 let me,adm,hp,v="bots",at="users",logs="",q="",busy="",nw={},ed={};
-async function api(p,b){const r=await fetch(p,{method:b?"POST":"GET",headers:{"X-Init-Data":tg.initData,"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||"Xato "+r.status);e.j=j;throw e}return j}
+async function api(p,b){const r=await fetch(p,{method:b?"POST":"GET",headers:{"X-Init-Data":tg.initData,"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||"Xato "+r.status);e.j=j;throw e}
+  if(!j.job)return j;
+  for(let bad=0;;){await new Promise(s=>setTimeout(s,2000));
+    try{const r2=await fetch("/api/job?id="+j.job,{headers:{"X-Init-Data":tg.initData}});if(r2.status==202){bad=0;continue}
+      const j2=await r2.json().catch(()=>({}));if(!r2.ok){const e=new Error(j2.error||"Xato "+r2.status);e.j=j2;throw e}return j2}
+    catch(e){if(e.j||++bad>6)throw e}}}
 function sync(){const g=(i,f)=>{const e=$(i);if(e)f(e.value)};g("cd",x=>ed.code=x);g("nt",x=>ed.note=x);g("ds",x=>nw.desc=x);g("tk",x=>nw.tk=x);g("q",x=>q=x)}
 async function run(msg,fn){sync();busy=msg;draw();try{await fn()}catch(e){tg.showAlert(e.message)}finally{busy="";draw()}}
 const load=async()=>{me=await api("/api/me")};
-const tabs=()=>{const t=[["bots","Botlarim"],["new1","Yangi"],["help","Yordam"]];if(me.is_admin)t.push(["admin","Admin"]);const cur=v=="new2"||(v=="ed"&&!ed.id)?"new1":v=="ed"||v=="logs"?"bots":v;return `<div class="r">${t.map(([k,n])=>`<button class="b ${cur==k?"p":""}" data-go="${k}">${n}</button>`).join("")}</div>`};
-const bbtn=(id,x)=>`<button class="b" data-a="logs" data-id="${id}">Loglar</button><button class="b" data-a="code" data-id="${id}">Kod</button><button class="b" data-a="restart" data-id="${id}">Qayta</button><button class="b" data-a="stop" data-id="${id}">To'xtat</button><button class="b x" data-a="delete" data-id="${id}">O'chir</button>`;
+const tabs=()=>{const t=[["bots","Botlarim"],["new1","Yangi"],["help","Yordam"]];if(me.is_admin)t.push(["admin","Admin"]);const cur=v=="new2"||(v=="ed"&&!ed.id)?"new1":v=="ed"||v=="logs"||v=="ai"?"bots":v;return `<div class="r">${t.map(([k,n])=>`<button class="b ${cur==k?"p":""}" data-go="${k}">${n}</button>`).join("")}</div>`};
+const bbtn=(id,x)=>`<button class="b" data-a="logs" data-id="${id}">Loglar</button><button class="b" data-a="code" data-id="${id}">Kod</button><button class="b" data-a="aiedit" data-id="${id}">AI o'zgartirsin</button><button class="b" data-a="restart" data-id="${id}">Qayta</button><button class="b" data-a="stop" data-id="${id}">To'xtat</button><button class="b x" data-a="delete" data-id="${id}">O'chir</button>`;
 function botsV(){
   const sub=me.access=="sub"?`<b>Obuna faol</b><span class="m">${day(me.until)} gacha</span>`:me.access=="none"?`<b>Obuna yo'q</b>`:`<b>Ruxsat berilgan</b>`;
   const sb=me.access=="none"||me.access=="sub"?`<button class="b p" data-do="sub">${me.access=="sub"?"Uzaytirish":"Obuna olish"} · ${me.price} Stars</button>`:"";
@@ -58,11 +63,13 @@ function ulist(){const s=q.toLowerCase();if(at=="bots")return adm.bots.filter(b=
 function adminV(){if(!adm)return"";const s=adm.stats,pc=s.max_total?Math.min(100,Math.round(s.bots*100/s.max_total)):0;const st=(l,x)=>`<div class="c" style="gap:4px"><span class="m">${l}</span><b style="font-size:22px">${x}</b></div>`;
   return `<div class="g">${st("Foydalanuvchilar",s.users)}${st("Faol obuna",s.subs)}${st("AI bugun",s.ai)}${st("Daromad / oy",s.income+" Stars")}</div><div class="c"><div class="r"><b>Sig'im</b><span class="m">${s.bots} / ${s.max_total} bot</span></div><div style="height:10px;border-radius:99px;background:rgba(255,255,255,.12)"><div style="width:${pc}%;height:10px;border-radius:99px;background:${pc>=80?"#FDE68A":"#7DD3FC"}"></div></div></div>
   <div class="r"><button class="b ${at=="users"?"p":""}" data-at="users">Foydalanuvchilar</button><button class="b ${at=="bots"?"p":""}" data-at="bots">Barcha botlar</button></div><input id="q" placeholder="Qidirish" aria-label="Qidirish" value="${esc(q)}"><div class="c" style="padding:6px 14px" id="ul">${ulist()}</div>`}
+const aiV=()=>`<div class="c"><b>AI bilan o'zgartirish</b><div class="m">Oddiy so'z bilan yozing, masalan: «salomlashuv matnini o'zgartir» yoki «kunlik eslatma qo'sh». AI kodni o'zi o'zgartirib, botni yangilaydi. Kod ko'rsatilmaydi.</div><textarea id="nt" rows="5" placeholder="Nimani o'zgartirish kerak?">${esc(ed.note)}</textarea><button class="b p" data-do="aiedit">O'zgartirish</button><button class="b" data-do="revert">Oxirgi o'zgarishni qaytarish</button></div>`;
 function draw(){
-  const body=v=="logs"?`<div class="c"><pre>${esc(logs)}</pre></div>`:{bots:botsV,new1,new2,ed:edV,help:helpV,admin:adminV}[v]();
+  const body=v=="logs"?`<div class="c"><pre>${esc(logs)}</pre></div>`:{bots:botsV,new1,new2,ed:edV,ai:aiV,help:helpV,admin:adminV}[v]();
   app.innerHTML=`<div class="r"><h1 class="h">❄ BotFabrika</h1><span class="m">${esc(me.name)}</span></div>${tabs()}${busy?`<div class="c n">⏳ ${esc(busy)}</div>`:""}${body}<div class="m" style="text-align:center">☃ Qishingiz sovuq, botlaringiz esa issiq ishlasin</div>`;
   const i=$("q");if(i)i.oninput=e=>{q=e.target.value;$("ul").innerHTML=ulist()}}
 async function act(a,id){
+  if(a=="aiedit"){ed={id:+id,note:""};v="ai";return draw()}
   if(a=="delete"&&!await ask("Bot butunlay o'chiriladi. Ishonchingiz komilmi?"))return;
   await run("Bajarilmoqda…",async()=>{if(a=="code"){const r=await api("/api/code",{id:+id});ed={id:+id,code:r.code};v="ed";return}
     const r=await api("/api/bot",{id:+id,act:a});if(a=="logs"){logs=r.text;v="logs";return}
@@ -71,6 +78,8 @@ const H={
  chk(){return run("Token tekshirilmoqda…",async()=>{const t=(nw.tk||"").trim(),r=await api("/api/token",{token:t});nw.token=t;nw.username=r.username;v="new2"})},
  ai(){return run("AI kod yozmoqda va tekshirmoqda… (1 daqiqagacha)",async()=>{const r=await api("/api/gen",{desc:nw.desc||""});ed={code:r.code};v="ed"})},
  own(){ed={code:""};v="ed";draw()},
+ aiedit(){return run("AI botni o'zgartirmoqda… (1 daqiqagacha)",async()=>{await api("/api/ai_edit",{id:ed.id,note:ed.note||""});tg.HapticFeedback.notificationOccurred("success");tg.showAlert("Bot yangilandi. Railway 1-2 daqiqada qayta ishga tushiradi.");ed={};v="bots";await load()})},
+ async revert(){if(!await ask("Oxirgi AI o'zgarishi bekor qilinadi. Davom etamizmi?"))return;return run("Qaytarilmoqda…",async()=>{await api("/api/revert",{id:ed.id});tg.showAlert("Oxirgi o'zgarish qaytarildi.")})},
  fix(){return run("AI tuzatmoqda…",async()=>{const r=await api("/api/fix",{code:ed.code,note:ed.note||ed.err||""});ed.code=r.code;ed.err="";ed.note=""})},
  save(){const upd=!!ed.id;return run(upd?"Saqlanmoqda…":"Bot yaratilmoqda (GitHub → Railway)…",async()=>{try{upd?await api("/api/update",{id:ed.id,code:ed.code}):await api("/api/create",{token:nw.token,code:ed.code});tg.HapticFeedback.notificationOccurred("success");tg.showAlert(upd?"Kod yangilandi. Railway qayta ishga tushiradi.":"Bot yaratildi. 1-3 daqiqada ishga tushadi.");ed={};nw={};v="bots";await load()}catch(e){if(e.j&&e.j.fixable)ed.err=e.message;else throw e}})},
  allow(id,on){return run("Saqlanmoqda…",async()=>{await api("/api/admin_allow",{uid:+id,on:on=="1"});adm=await api("/api/admin")})},
