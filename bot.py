@@ -14,7 +14,7 @@ async def callbacks(update, ctx):
 
 
 def main():
-    app = Application.builder().token(BOT_TOKEN).post_init(webapp.start_web).build()
+    app = Application.builder().token(BOT_TOKEN).post_init(webapp.start_web).concurrent_updates(True).build()
     app.add_handler(TypeHandler(Update, admin.track), group=-1)   # foydalanuvchilar ro'yxatini yuritadi
     app.add_handler(CommandHandler(["start", "menu"], flow.start))
     app.add_handler(CommandHandler("admin", admin.panel))
