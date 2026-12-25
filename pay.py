@@ -2,7 +2,7 @@ import time, asyncio, logging, requests
 from telegram import Update, InlineKeyboardButton as B, InlineKeyboardMarkup as K
 from telegram.ext import ContextTypes
 from core import *
-import railway, admin
+import railway, admin, backup
 
 PERIOD = 2592000   # 30 kun (Telegram obunalari uchun yagona ruxsat etilgan davr)
 GRACE = 6 * 3600   # yangilanish to'lovi kechiksa, botlarni darrov to'xtatmaymiz
@@ -67,6 +67,7 @@ async def paid(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     db.execute("INSERT INTO subs(uid, until, charge, stopped) VALUES(?,?,?,0) ON CONFLICT(uid) DO UPDATE SET "
                "until=excluded.until, charge=excluded.charge, stopped=0", (uid, until, sp.telegram_payment_charge_id))
     db.commit()
+    await backup.save(ctx.bot)   # to'lov darhol nusxaga tushsin
     if old and old["stopped"]:  # obuna tugagan paytda to'xtatilgan botlarni qayta yoqamiz
         for b in bots_of(uid):
             try:
@@ -96,3 +97,4 @@ async def expire_check(ctx: ContextTypes.DEFAULT_TYPE):
                                             "/obuna orqali yangilasangiz, ular avtomatik qayta ishga tushadi.")
         except Exception:
             pass
+            
