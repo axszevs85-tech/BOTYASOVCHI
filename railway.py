@@ -26,14 +26,14 @@ def env_id():
     return _env
 
 
-def create_service(name, repo, bot_token):
+def create_service(name, repo, bot_token, owner_id):
     env, last = env_id(), None
     for _ in range(4):  # GitHub yangi repoga ulanishi uchun biroz vaqt kerak bo'lishi mumkin
         try:
             d = gql("mutation($i:ServiceCreateInput!){serviceCreate(input:$i){id}}",
                     {"i": {"projectId": PROJECT_ID, "name": name, "environmentId": env, "branch": "main",
                            "source": {"repo": repo},
-                           "variables": {"BOT_TOKEN": bot_token, "PYTHONUNBUFFERED": "1"}}})
+                           "variables": {"BOT_TOKEN": bot_token, "OWNER_ID": str(owner_id), "PYTHONUNBUFFERED": "1"}}})
             return d["serviceCreate"]["id"], env
         except RuntimeError as e:
             last = e
@@ -67,3 +67,4 @@ def stop(service_id):
 
 def delete_service(service_id, env):
     gql("mutation($i:String!,$e:String){serviceDelete(id:$i,environmentId:$e)}", {"i": service_id, "e": env})
+    
