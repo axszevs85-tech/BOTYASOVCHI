@@ -4,7 +4,8 @@ from urllib.parse import parse_qsl
 from aiohttp import web
 from telegram import MenuButtonWebApp, WebAppInfo
 from core import *
-from deploy import remove_bot, create_bot, update_code
+from deploy import remove_bot, create_bot, update_code, save_backup
+from categories import CATS, build
 from aigen import generate_checked, fix_code, review
 from codecheck import check
 import pay, railway, gh, admin, flow
@@ -155,6 +156,8 @@ async def api_bot(request):
     if not row:
         return err("Bot topilmadi", 404)
     act = b.get("act")
+    if act == "restart" and not can_use(u["id"]):
+        return err("Avval obuna oling.", 402)
     try:
         if act == "logs":
             d = await asyncio.to_thread(railway.latest, row["service_id"])
@@ -248,9 +251,21 @@ async def api_create(request):
     r = await asyncio.to_thread(lambda: requests.get(f"https://api.telegram.org/bot{tok}/getMe", timeout=10).json())
     if not r.get("ok"):
         return err("Bu token ishlamadi.")
-    ok, why, reqs, fx = await vet(code)
+    cat, used_ai = b.get("cat"), True
+    if cat:
+        wish = (b.get("wish") or "").strip()
+        if cat not in CATS or (cat == "boshqa" and len(wish) < 5):
+            return err("Kategoriyani tanlang va botni batafsilroq tasvirlang.")
+        if (wish or cat == "boshqa") and (lim := await ai_gate(request, u)):
+            return lim
+        code, used_ai = await asyncio.to_thread(build, cat, wish)
+    if used_ai:
+        ok, why, reqs, fx = await vet(code)
+    else:
+        ok, why, reqs = check(code)
+        fx = False
     if not ok:
-        return err(why, 422, fixable=fx)
+        return err(why, 422, fixable=fx and not cat)
     username = r["result"]["username"]
     try:
         bid = await asyncio.to_thread(create_bot, u["id"], username, tok, code, reqs)
@@ -289,6 +304,7 @@ async def api_update(request):
     if not ok:
         return err(why, 422, fixable=fx)
     try:
+        await asyncio.to_thread(save_backup, row)
         await asyncio.to_thread(update_code, row, code, reqs)
     except Exception as ex:
         return err(f"Xatolik: {str(ex)[:250]}", 502)
@@ -317,7 +333,7 @@ async def api_ai_edit(request):
 
 
 async def api_revert(request):
-    u, e = gate(request, False)
+    u, e = gate(request)
     if e:
         return e
     row = owned(u, (await request.json()).get("id"))
@@ -381,4 +397,5 @@ async def start_web(app):
             await app.bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="BotFabrika", web_app=WebAppInfo(url=WEBAPP_URL)))
         except Exception:
             logging.exception("Menyu tugmasi o'rnatilmadi")
+
             
