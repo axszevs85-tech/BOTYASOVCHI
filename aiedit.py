@@ -2,7 +2,7 @@ import time, asyncio
 from core import db
 import gh
 from aigen import edit_code, review
-from codecheck import check
+from codecheck import check, requirements
 from deploy import update_code
 
 
@@ -35,9 +35,8 @@ async def ai_revert(row):
     b = db.execute("SELECT ts, code FROM backups WHERE bid=? ORDER BY ts DESC LIMIT 1", (row["id"],)).fetchone()
     if not b:
         return False, "Qaytariladigan o'zgarish yo'q."
-    ok, why, reqs = check(b["code"])
-    await asyncio.to_thread(update_code, row, b["code"], reqs if ok else [])
+    await asyncio.to_thread(update_code, row, b["code"], requirements(b["code"]))
     db.execute("DELETE FROM backups WHERE bid=? AND ts=?", (row["id"], b["ts"]))
     db.commit()
     return True, "OK"
-    
+
