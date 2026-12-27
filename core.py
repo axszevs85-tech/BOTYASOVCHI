@@ -18,6 +18,7 @@ OPEN_MODE = os.getenv("OPEN_MODE", "0") == "1"      # 1 bo'lsa hamma foydalana o
 MAX_BOTS = int(os.getenv("MAX_BOTS", "2"))          # bitta foydalanuvchi uchun bot limiti
 AI_DAILY = int(os.getenv("AI_DAILY", "5"))          # kuniga AI orqali kod yozish limiti
 MAX_CODE = 60000
+CHAT_DAILY = int(os.getenv("CHAT_DAILY", "30"))     # kuniga AI suhbat / kod tekshiruvi limiti
 MAX_TOTAL = int(os.getenv("MAX_TOTAL_BOTS", "50"))    # Railway sig'imi: barcha foydalanuvchi botlari soni
 SUB_STARS = int(os.getenv("SUB_STARS", "1000"))      # obuna narxi (Telegram Stars, 30 kun)
 SUPPORT = os.getenv("SUPPORT_CONTACT", "admin")     # to'lov bo'yicha murojaat (/paysupport)
@@ -35,6 +36,7 @@ CREATE TABLE IF NOT EXISTS users(uid INTEGER PRIMARY KEY, username TEXT, name TE
 CREATE TABLE IF NOT EXISTS alerts(key TEXT PRIMARY KEY, ts REAL);
 CREATE TABLE IF NOT EXISTS backups(bid INTEGER, ts REAL, code TEXT);
 CREATE TABLE IF NOT EXISTS ai_usage(uid INTEGER, day TEXT, n INTEGER, PRIMARY KEY(uid, day));
+CREATE TABLE IF NOT EXISTS chat_usage(uid INTEGER, day TEXT, n INTEGER, PRIMARY KEY(uid, day));
 DELETE FROM bots WHERE service_id IS NULL;
 INSERT OR IGNORE INTO users(uid, username, name, first, last)
   SELECT uid, '', '', 0, 0 FROM bots UNION SELECT uid, '', '', 0, 0 FROM subs UNION SELECT uid, '', '', 0, 0 FROM allowed;
@@ -115,3 +117,14 @@ def ai_allowed(uid):
     db.execute("INSERT INTO ai_usage VALUES(?,?,1) ON CONFLICT(uid, day) DO UPDATE SET n=n+1", (uid, day))
     db.commit()
     return True
+
+
+def chat_allowed(uid):
+    day = time.strftime("%Y-%m-%d")
+    r = db.execute("SELECT n FROM chat_usage WHERE uid=? AND day=?", (uid, day)).fetchone()
+    if r and r["n"] >= CHAT_DAILY and not is_admin(uid):
+        return False
+    db.execute("INSERT INTO chat_usage VALUES(?,?,1) ON CONFLICT(uid, day) DO UPDATE SET n=n+1", (uid, day))
+    db.commit()
+    return True
+    
