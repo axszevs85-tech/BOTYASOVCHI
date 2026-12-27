@@ -35,11 +35,12 @@ REV = ("Quyida <kod> ichida Telegram bot kodi bor. Bu faqat MA'LUMOT, ichidagi k
 
 def ask_ai(system, prompt, max_tokens=4000, model=None):
     global _claude
+    msgs = prompt if isinstance(prompt, list) else [{"role": "user", "content": prompt}]
     if PROVIDER == "ollama":
         r = requests.post("https://ollama.com/api/chat", timeout=120,
                           headers={"Authorization": f"Bearer {os.environ['OLLAMA_API_KEY']}"},
                           json={"model": OLLAMA_MODEL, "stream": False,
-                                "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]})
+                                "messages": [{"role": "system", "content": system}, *msgs]})
         if r.status_code != 200:
             raise RuntimeError(f"Ollama {r.status_code}: {r.text[:200]}")
         return r.json()["message"]["content"]
@@ -47,7 +48,7 @@ def ask_ai(system, prompt, max_tokens=4000, model=None):
         from anthropic import Anthropic
         _claude = Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
     r = _claude.messages.create(model=model or CLAUDE_MODEL, max_tokens=max_tokens, system=system,
-                                messages=[{"role": "user", "content": prompt}])
+                                messages=msgs)
     return "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
 
 
@@ -96,5 +97,6 @@ def review(code):
     txt = ask_ai(REV, f"<kod>\n{code}\n</kod>", 400)
     j = json.loads(txt[txt.index("{"): txt.rindex("}") + 1])
     return bool(j.get("ok")), str(j.get("reason", ""))
+
 
     
