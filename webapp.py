@@ -259,6 +259,8 @@ async def api_create(request):
         if (wish or cat == "boshqa") and (lim := await ai_gate(request, u)):
             return lim
         code, used_ai = await asyncio.to_thread(build, cat, wish)
+    if not cat and not chat_allowed(u["id"]):
+        return err("Bugungi tekshiruv limiti tugadi.", 429)
     if used_ai:
         ok, why, reqs, fx = await vet(code)
     else:
@@ -300,6 +302,8 @@ async def api_update(request):
     if not row:
         return err("Bot topilmadi", 404)
     code = b.get("code") or ""
+    if not chat_allowed(u["id"]):
+        return err("Bugungi tekshiruv limiti tugadi.", 429)
     ok, why, reqs, fx = await vet(code)
     if not ok:
         return err(why, 422, fixable=fx)
@@ -397,5 +401,6 @@ async def start_web(app):
             await app.bot.set_chat_menu_button(menu_button=MenuButtonWebApp(text="BotFabrika", web_app=WebAppInfo(url=WEBAPP_URL)))
         except Exception:
             logging.exception("Menyu tugmasi o'rnatilmadi")
+
 
             
