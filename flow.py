@@ -7,7 +7,7 @@ from aigen import generate_checked, fix_code, review
 from deploy import create_bot, update_code, wait_ready, save_backup
 from categories import CATS, build
 from aiedit import ai_edit
-import pay, admin
+import pay, admin, chat
 
 TOK = re.compile(r"^\d{6,12}:[\w-]{30,}$")
 TEMPLATE = '''import os
@@ -32,7 +32,8 @@ HELP = ("ℹ️ Bu bot sizga Telegramning o'zida bot yaratib ishga tushirish imk
 
 
 def menu_kb():
-    return K([[B("➕ Yangi bot yaratish", callback_data="new")],
+    return K([[B("💬 AI bilan suhbat", callback_data="chat")],
+              [B("➕ Yangi bot yaratish", callback_data="new")],
               [B("🤖 Botlarim", callback_data="list"), B("ℹ️ Yordam", callback_data="help")],
               [B("⭐ Obuna", callback_data="sub")]])
 
@@ -81,6 +82,9 @@ async def flow_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if d == "help":
         await q.message.reply_text(HELP)
         return await q.message.reply_document(io.BytesIO(TEMPLATE.encode()), filename="main.py")
+    if d == "chat":
+        ctx.user_data["f"] = {"step": "chat", "hist": []}
+        return await q.message.reply_text("Salom! Qanday bot xohlaysiz? Oddiy so'z bilan yozing.")
     if d == "new":
         why = create_block(uid)
         if why:
@@ -122,6 +126,17 @@ async def flow_cb(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await wait.delete()
         f["step"] = f.get("prev", "code")
         return await prepare(q.message, ctx, f, code)
+    if d == "chatup" and f.get("step") == "confirm":
+        row = db.execute("SELECT * FROM bots WHERE id=? AND uid=?", (f["bot_id"], uid)).fetchone()
+        if not row:
+            return await q.message.reply_text("Bot topilmadi.")
+        f["step"] = "chat"
+        try:
+            await asyncio.to_thread(save_backup, row)
+            await asyncio.to_thread(update_code, row, f["code"], f["reqs"])
+        except Exception as e:
+            return await q.message.reply_text(f"❌ Xatolik: {str(e)[:250]}")
+        return await q.message.reply_text("✅ Yangilandi. Railway 1-2 daqiqada qayta ishga tushiradi.")
     if d == "deploy" and f.get("step") == "confirm":
         return await deploy(q.message, q.from_user, ctx, f)
 
@@ -147,9 +162,19 @@ async def read_code(msg):
 async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     msg, uid = update.message, update.effective_user.id
     f = ctx.user_data.get("f")
-    if not f or not can_use(uid):
+    if not can_use(uid):
         return await msg.reply_text("Menyu uchun /start bosing.")
+    if not f:   # hech narsa tanlanmagan bo'lsa ham AI bilan suhbat
+        f = ctx.user_data["f"] = {"step": "chat", "hist": []}
     step = f["step"]
+    if step in ("chat", "mode", "confirm"):
+        text = msg.text or ""
+        if msg.document:
+            text = await read_code(msg)
+            if not text:
+                return await msg.reply_text("Faqat .py fayl (60 KB gacha).")
+            text = (msg.caption or "Mana kodim:") + "\n" + text
+        return await chat.talk(msg, update.effective_user, f, text)
     if step == "token":
         tok = (msg.text or "").strip()
         try:
@@ -221,6 +246,8 @@ async def make_bot(msg, user, ctx, f, cat, wish):
 
 
 async def prepare(msg, ctx, f, code):
+    if not chat_allowed(msg.chat.id):
+        return await msg.reply_text("Bugungi tekshiruv limiti tugadi. Ertaga urinib ko'ring.")
     ok, why, reqs = check(code)
     if ok:
         wait = await msg.reply_text("🔎 Kod tekshirilmoqda...")
@@ -270,7 +297,10 @@ async def deploy(message, user, ctx, f):
         await admin.notify(ctx.bot, f"❗ Bot yaratib bo'lmadi (user {uid}): {str(e)[:300]}{hint}", "deployfail", 3600)
         ctx.user_data.pop("f", None)
         return await msg.edit_text(f"❌ Yaratib bo'lmadi: {str(e)[:300]}")
-    ctx.user_data.pop("f", None)
+    if "hist" in f:   # suhbat davom etadi, keyingi o'zgarishlar shu botga
+        ctx.user_data["f"] = {"step": "chat", "hist": f["hist"], "code": f["code"], "bot_id": bid}
+    else:
+        ctx.user_data.pop("f", None)
     await msg.edit_text(f"✅ @{f['username']} yaratildi. Ishga tushmoqda, 1-3 daqiqa kuting...")
     await admin.capacity_check(ctx.bot)
     row = db.execute("SELECT * FROM bots WHERE id=?", (bid,)).fetchone()
@@ -280,5 +310,6 @@ async def deploy(message, user, ctx, f):
            "CRASHED": "🔴 Bot ishga tushib to'xtadi. «Botlarim» → Loglar bo'limini ko'ring."}.get(
         st, "🟡 Hali ishga tushmoqda. «Botlarim» orqali holatni ko'ring.")
     await msg.reply_text(f"@{f['username']}: {txt}")
+
 
     
