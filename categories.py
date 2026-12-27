@@ -116,12 +116,27 @@ async def delete(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def find(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    q = update.message.text.strip().lower()
-    found = [v for k, v in DB["items"].items() if q in k][:5]
-    if not found:
-        return await update.message.reply_text("Hech narsa topilmadi.")
+    q = update.message.text.strip()
+    found = [v for k, v in DB["items"].items() if q.lower() in k][:5]
     for item in found:
         await update.message.reply_audio(item["file"], caption=item["name"])
+    if found:
+        return
+    try:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=True) as http:
+            r = await http.get("https://itunes.apple.com/search",
+                               params={"term": q, "media": "music", "entity": "song", "limit": 5})
+            songs = [x for x in r.json().get("results", []) if x.get("previewUrl")][:3]
+            if not songs:
+                return await update.message.reply_text("Hech narsa topilmadi.")
+            for x in songs:
+                data = (await http.get(x["previewUrl"])).content
+                await update.message.reply_audio(
+                    data, filename="preview.m4a", title=x.get("trackName"), performer=x.get("artistName"),
+                    caption=f"30 soniyalik parcha. To'liq: {x.get('trackViewUrl', '')}")
+    except Exception:
+        logging.exception("search")
+        await update.message.reply_text("Qidiruv ishlamadi, birozdan keyin urinib ko'ring.")
 '''
 
 MEDIA_MAIN = '''
@@ -217,7 +232,7 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 async def to_owner(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     msg, user = update.message, update.effective_user
-    await ctx.bot.send_message(OWNER, f"{user.full_name}\\nID:{user.id}\\n\\n{msg.text[:3500]}")
+    await ctx.bot.send_message(OWNER, f"ID:{user.id}\\n{user.full_name}\\n\\n{msg.text[:3500]}")
     await msg.reply_text("Yuborildi.")
 
 
@@ -239,7 +254,7 @@ app.run_polling()
 
 TEMPLATES = {
     "kino": HEAD + STORE + KINO + MEDIA_MAIN.replace("{kind}", "filters.VIDEO | filters.Document.VIDEO"),
-    "musiqa": HEAD + STORE + MUSIQA + MEDIA_MAIN.replace("{kind}", "filters.AUDIO"),
+    "musiqa": HEAD + "import httpx\n" + STORE + MUSIQA + MEDIA_MAIN.replace("{kind}", "filters.AUDIO"),
     "dokon": HEAD + STORE + DOKON,
     "anketa": HEAD + ANKETA,
     "aloqa": HEAD + ALOQA,
@@ -254,4 +269,5 @@ def build(cat, wish=""):
     if not wish:
         return TEMPLATES[cat], False
     return edit_code(TEMPLATES[cat], wish), True
+
     
