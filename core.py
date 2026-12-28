@@ -20,14 +20,15 @@ AI_DAILY = int(os.getenv("AI_DAILY", "5"))          # kuniga AI orqali kod yozis
 MAX_CODE = 60000
 CHAT_DAILY = int(os.getenv("CHAT_DAILY", "30"))     # kuniga AI suhbat / kod tekshiruvi limiti
 MAX_TOTAL = int(os.getenv("MAX_TOTAL_BOTS", "50"))    # Railway sig'imi: barcha foydalanuvchi botlari soni
-SUB_STARS = int(os.getenv("SUB_STARS", "1000"))      # obuna narxi (Telegram Stars, 30 kun)
+SUB_STARS = int(os.getenv("SUB_STARS", "1000"))      # obuna narxi (Telegram Stars, 60 kun)
 SUPPORT = os.getenv("SUPPORT_CONTACT", "admin")     # to'lov bo'yicha murojaat (/paysupport)
 
 # Railway Volume ulangan bo'lsa baza o'sha yerda saqlanadi (deploy'da o'chmaydi)
 DB_PATH = os.getenv("DB_PATH") or os.path.join(os.getenv("RAILWAY_VOLUME_MOUNT_PATH", "."), "builder.db")
 db = sqlite3.connect(DB_PATH, check_same_thread=False)
 db.row_factory = sqlite3.Row
-db.executescript("""
+def init_db():
+    db.executescript("""
 CREATE TABLE IF NOT EXISTS bots(id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, username TEXT,
   repo TEXT, service_id TEXT, env_id TEXT, created REAL);
 CREATE TABLE IF NOT EXISTS allowed(uid INTEGER PRIMARY KEY);
@@ -41,6 +42,10 @@ DELETE FROM bots WHERE service_id IS NULL;
 INSERT OR IGNORE INTO users(uid, username, name, first, last)
   SELECT uid, '', '', 0, 0 FROM bots UNION SELECT uid, '', '', 0, 0 FROM subs UNION SELECT uid, '', '', 0, 0 FROM allowed;
 """)
+
+
+init_db()
+
 
 def is_admin(uid):
     return uid in ADMIN_IDS
