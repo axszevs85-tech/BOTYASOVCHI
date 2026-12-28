@@ -1,7 +1,7 @@
 """Volume'siz saqlash: baza admin chatida qadalgan builder.db faylida turadi."""
 import os, io, hashlib, logging, sqlite3, tempfile, asyncio
 from telegram.error import BadRequest
-from core import db, ADMIN_IDS
+from core import db, ADMIN_IDS, init_db
 
 NAME = "builder.db"
 TABLES = ("bots", "subs", "allowed", "backups")
@@ -43,6 +43,7 @@ async def restore(bot):
         src = sqlite3.connect(path)
         src.backup(db)
         src.close()
+        init_db()   # eski nusxada yangi jadvallar bo'lmasligi mumkin
     _last = _sign()
     logging.info("Baza nusxadan tiklandi")
 
@@ -82,4 +83,5 @@ async def save(bot):
 
 async def job(ctx):
     await save(ctx.bot)
+
     
